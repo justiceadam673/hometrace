@@ -1,12 +1,23 @@
-# React + Vite
+# HomeTrace
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+A site for finding verified homes and land, with a dashboard for agents. Built with React, Vite, Tailwind CSS and Motion.
 
-Currently, two official plugins are available:
+```bash
+npm install
+npm run dev      # local development
+npm run lint
+npm run build    # production build in dist/
+```
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Babel](https://babeljs.io/) for Fast Refresh
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/) for Fast Refresh
+## How it is organised
 
-## Expanding the ESLint configuration
+- `src/pages` holds the public pages, `src/pages/auth` the account pages and `src/pages/agent` the dashboard.
+- `src/data` holds the starting listings, plans, FAQs and contact details.
+- `src/lib/store.js` is the only place that reads or changes app data.
+- `public/brand` holds the line drawings and photos used by the lens and scroll effects.
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+## Where data is kept
+
+Accounts, listings, saved homes and viewing requests are stored in the visitor's own browser (`localStorage`, with uploads in IndexedDB). They are not shared between devices. To move to a shared database, replace the functions in `src/lib/store.js` with API calls.
+
+`vercel.json` sends every page address to `index.html`, so links such as `/explore` open directly.
