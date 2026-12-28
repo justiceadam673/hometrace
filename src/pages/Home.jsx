@@ -5,7 +5,8 @@ import { ArrowRight, BadgeCheck, Check, ClipboardList, Headset, Plus, RefreshCw 
 import TraceHero from "@/components/TraceHero";
 import PropertyCard from "@/components/PropertyCard";
 import { Magnet, Reveal, Words } from "@/components/ui";
-import { useStore } from "@/lib/store";
+import ServerGate, { CardsLoading } from "@/components/ServerGate";
+import { isPublic, useStore } from "@/lib/store";
 import { FAQS } from "@/data/site";
 
 const wrapAt = (v, size) => ((v % size) + size) % size;
@@ -170,7 +171,7 @@ function Why() {
 }
 
 function Featured() {
-  const homes = useStore().listings.filter((l) => l.status === "active").sort((a, b) => b.boosted - a.boosted || b.verified - a.verified).slice(0, 3);
+  const homes = useStore().listings.filter(isPublic).sort((a, b) => b.boosted - a.boosted).slice(0, 3);
   return (
     <section id="explore" className="py-20 lg:py-28">
       <div className="wrap">
@@ -182,6 +183,7 @@ function Featured() {
             </Link>
           </Magnet>
         </div>
+        <ServerGate wait={<CardsLoading />}>
         <div className="grid gap-x-6 gap-y-12 md:grid-cols-2 lg:grid-cols-3">
           {homes.map((l, i) => (
             <Reveal key={l.id} delay={i * 0.12} y={80} className={i === 2 ? "md:max-lg:hidden" : ""}>
@@ -189,6 +191,7 @@ function Featured() {
             </Reveal>
           ))}
         </div>
+        </ServerGate>
       </div>
     </section>
   );

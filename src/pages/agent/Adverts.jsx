@@ -4,14 +4,14 @@ import { motion } from "motion/react";
 import PageHead from "@/components/PageHead";
 import { attempt } from "@/components/toast";
 import { Empty, Photo, Toggle } from "@/components/ui";
-import { toggleBoost, useAgent } from "@/lib/store";
+import { setBoost, useAgent } from "@/lib/store";
 import { priceLabel } from "@/lib/format";
 import { PLANS } from "@/data/site";
 
 export default function Adverts() {
   const { user, listings } = useAgent();
-  const active = listings.filter((l) => l.status === "active").sort((a, b) => b.boosted - a.boosted);
-  const can = PLANS[user.plan].boost;
+  const active = listings.filter((l) => l.status === "active" && l.verified).sort((a, b) => b.boosted - a.boosted);
+  const can = PLANS[user.plan].boost || user.role === "team";
   return (
     <>
       <PageHead title="Adverts" text="Featured homes appear first in search and carry a yellow tag." />
@@ -30,12 +30,12 @@ export default function Adverts() {
                 <h2 className="text-base">{l.title}</h2>
                 <p className="truncate text-[15px] text-muted">{priceLabel(l)}, {l.location}</p>
               </div>
-              <Toggle on={l.boosted} label={`Feature ${l.title}`} onChange={() => attempt(() => toggleBoost(l.id), l.boosted ? "No longer featured" : `${l.title} is now featured`)} />
+              <Toggle on={l.boosted} label={`Feature ${l.title}`} onChange={() => attempt(() => setBoost(l.id, !l.boosted), l.boosted ? "No longer featured" : `${l.title} is now featured`)} />
             </motion.li>
           ))}
         </ul>
       ) : (
-        <div className="panel"><Empty icon={Megaphone} title="Nothing to promote yet" text="Add a listing first, then feature it here."><Link to="/agent/listings/new" className="btn btn-brand">Add property</Link></Empty></div>
+        <div className="panel"><Empty icon={Megaphone} title="Nothing to promote yet" text="Once one of your listings has been verified, you can feature it here."><Link to="/agent/listings/new" className="btn btn-brand">Add property</Link></Empty></div>
       )}
     </>
   );

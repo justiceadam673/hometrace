@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { Heart, TrendingDown } from "lucide-react";
 import PropertyCard from "@/components/PropertyCard";
 import { Empty } from "@/components/ui";
+import ServerGate, { CardsLoading } from "@/components/ServerGate";
 import { useStore } from "@/lib/store";
 import { nairaShort } from "@/lib/format";
 
@@ -13,6 +14,7 @@ export default function Saved() {
     <div className="wrap py-12 pb-24">
       <title>Saved homes | HomeTrace</title>
       <h1 className="h-section">Saved homes</h1>
+      <ServerGate wait={<div className="mt-10"><CardsLoading /></div>}>
       {homes.length ? (
         <div className="mt-10 grid gap-x-6 gap-y-12 sm:grid-cols-2 lg:grid-cols-3">
           <AnimatePresence mode="popLayout">
@@ -37,6 +39,7 @@ export default function Saved() {
           <Link to="/explore" viewTransition className="btn btn-brand">Explore homes</Link>
         </Empty>
       )}
+      </ServerGate>
     </div>
   );
 }

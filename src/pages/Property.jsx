@@ -5,14 +5,14 @@ import { ArrowLeft, CalendarDays, ChevronLeft, ChevronRight, CircleCheck, House,
 import PropertyCard, { Facts, SaveButton } from "@/components/PropertyCard";
 import { Badge, Empty, Field, Modal, Photo, Reveal } from "@/components/ui";
 import { toast } from "@/components/toast";
-import { addOrder, addView, useStore } from "@/lib/store";
-import { useMedia } from "@/lib/media";
-import { dayKey, isEmail, isPhone, naira, priceLabel } from "@/lib/format";
+import ServerGate from "@/components/ServerGate";
+import { addOrder, addView, isPublic, useStore } from "@/lib/store";
+import { dayKey, isEmail, isPhone, naira, priceLabel, youtubeId } from "@/lib/format";
 import { CONTACT, KINDS } from "@/data/site";
 
 function Gallery({ l }) {
   const [[i, dir], setI] = useState([0, 0]);
-  const video = useMedia(l.video);
+  const video = youtubeId(l.video);
   const n = l.images.length;
   const go = (d) => setI(([c]) => [(c + d + n) % n, d]);
   return (
@@ -52,7 +52,7 @@ function Gallery({ l }) {
           </div>
         )}
       </div>
-      {video && <video src={video} controls playsInline className="mt-4 w-full rounded-3xl bg-ink" />}
+      {video && <iframe src={`https://www.youtube-nocookie.com/embed/${video}`} title={`Video of ${l.title}`} loading="lazy" allowFullScreen allow="encrypted-media; picture-in-picture" className="mt-4 aspect-video w-full rounded-3xl bg-ink" />}
     </div>
   );
 }
@@ -61,6 +61,7 @@ function RequestForm({ l, onClose }) {
   const [f, setF] = useState({ name: "", email: "", phone: "", date: "", message: "" });
   const [err, setErr] = useState({});
   const [sent, setSent] = useState(false);
+  const [busy, setBusy] = useState(false);
   const bind = (k) => ({ value: f[k], error: err[k], onChange: (e) => { setF({ ...f, [k]: e.target.value }); setErr({ ...err, [k]: "" }); } });
   const body = `Property: ${l.title}, ${l.location} (${naira(l.price)})\nName: ${f.name}\nEmail: ${f.email}\nPhone: ${f.phone}\nPreferred date: ${f.date || "Any"}\n\n${f.message}`;
   const mail = `mailto:${CONTACT.email}?subject=${encodeURIComponent(`Viewing request: ${l.title}`)}&body=${encodeURIComponent(body)}`;
@@ -71,10 +72,10 @@ function RequestForm({ l, onClose }) {
         <motion.div initial={{ scale: 0, rotate: -90 }} animate={{ scale: 1, rotate: 0 }} transition={{ type: "spring", stiffness: 260, damping: 14 }} className="mx-auto mb-4 grid size-20 place-items-center rounded-full bg-sun">
           <CircleCheck size={40} />
         </motion.div>
-        <h3 className="text-xl">One last step, {f.name.split(" ")[0]}</h3>
-        <p className="mt-2 mb-6 text-muted">Your request is written up. Send it to our team by email so we can arrange the viewing.</p>
-        <a href={mail} className="btn btn-brand w-full"><Mail size={18} /> Send by email</a>
-        <a href={`tel:${CONTACT.tel}`} className="btn btn-line mt-3 w-full"><Phone size={18} /> Call us instead</a>
+        <h3 className="text-xl">Request sent, {f.name.split(" ")[0]}</h3>
+        <p className="mt-2 mb-6 text-muted">{l.agent} has your details and will contact you to arrange the viewing.</p>
+        <a href={mail} className="btn btn-line w-full"><Mail size={18} /> Email us a copy</a>
+        <a href={`tel:${CONTACT.tel}`} className="btn btn-line mt-3 w-full"><Phone size={18} /> Call us</a>
         <button onClick={onClose} className="mt-3 min-h-11 text-brand underline underline-offset-4">Done</button>
       </div>
     );
@@ -83,8 +84,9 @@ function RequestForm({ l, onClose }) {
     <form
       noValidate
       className="grid gap-4"
-      onSubmit={(e) => {
+      onSubmit={async (e) => {
         e.preventDefault();
+        if (busy) return;
         const bad = {
           name: f.name.trim() ? "" : "Enter your name",
           email: isEmail(f.email.trim()) ? "" : "Enter a valid email address",
@@ -94,10 +96,13 @@ function RequestForm({ l, onClose }) {
         setErr(bad);
         if (Object.values(bad).some(Boolean)) return;
         try {
-          addOrder(l, { ...f, name: f.name.trim(), email: f.email.trim() });
+          setBusy(true);
+          await addOrder(l, { ...f, name: f.name.trim(), email: f.email.trim() });
           setSent(true);
         } catch (x) {
           toast(x.message, "bad");
+        } finally {
+          setBusy(false);
         }
       }}
     >
@@ -106,17 +111,20 @@ function RequestForm({ l, onClose }) {
       <Field label="Phone number" type="tel" autoComplete="tel" placeholder="+234" {...bind("phone")} />
       <Field label="Preferred date (optional)" type="date" min={dayKey()} {...bind("date")} />
       <Field label="Message (optional)" as="textarea" rows="3" {...bind("message")} />
-      <button className="btn btn-brand">Prepare my request</button>
+      <button className="btn btn-brand" disabled={busy}>{busy ? "Sending…" : "Send request"}</button>
     </form>
   );
 }
 
-export default function Property() {
+function Details() {
   const { id } = useParams();
-  const { listings, users } = useStore();
+  const { listings } = useStore();
   const l = listings.find((x) => x.id === id);
   const [open, setOpen] = useState(false);
-  useEffect(() => addView(id), [id]);
+  const counts = Boolean(l && isPublic(l));
+  useEffect(() => {
+    if (counts) addView(id);
+  }, [id, counts]);
 
   if (!l)
     return (
@@ -125,10 +133,9 @@ export default function Property() {
       </Empty>
     );
 
-  const agent = users.find((u) => u.id === l.ownerId && !u.demo);
-  const more = listings.filter((x) => x.id !== l.id && x.status === "active").sort((a, b) => (b.kind === l.kind) - (a.kind === l.kind) || Math.abs(a.price - l.price) - Math.abs(b.price - l.price)).slice(0, 3);
+  const more = listings.filter((x) => x.id !== l.id && isPublic(x)).sort((a, b) => (b.kind === l.kind) - (a.kind === l.kind) || Math.abs(a.price - l.price) - Math.abs(b.price - l.price)).slice(0, 3);
   const list = (t) => t.split(",").map((s) => s.trim()).filter(Boolean);
-  const rows = [["Type", KINDS[l.kind]], ["Listed for", l.purpose === "rent" ? "Rent" : "Sale"], ["Full price", naira(l.price) + (l.purpose === "rent" ? " per year" : "")], l.buildingCost && ["Building cost", naira(l.buildingCost)], ["Listed by", agent?.fullName || "HomeTrace team"]].filter(Boolean);
+  const rows = [["Type", KINDS[l.kind]], ["Listed for", l.purpose === "rent" ? "Rent" : "Sale"], ["Full price", naira(l.price) + (l.purpose === "rent" ? " per year" : "")], l.buildingCost && ["Building cost", naira(l.buildingCost)], ["Listed by", l.agent]].filter(Boolean);
 
   const share = async () => {
     const data = { title: `${l.title} on HomeTrace`, url: location.href };
@@ -155,7 +162,9 @@ export default function Property() {
             <h1 className="mt-2 text-2xl">{l.title}</h1>
             <p className="mt-2 flex gap-2 text-muted"><MapPin size={19} className="mt-0.5 shrink-0" /> {l.location}</p>
             <Facts l={l} className="mt-4 text-base" />
-            {l.status === "sold" ? (
+            {!l.verified ? (
+              <p className="mt-6 rounded-xl bg-wash p-4">Only you and our team can see this. It goes public once our team has checked it.</p>
+            ) : l.status === "sold" ? (
               <p className="mt-6 rounded-xl bg-wash p-4 font-medium">This home is no longer available.</p>
             ) : (
               <>
@@ -167,7 +176,6 @@ export default function Property() {
               <button onClick={share} className="flex min-h-11 items-center gap-2 font-medium hover:text-brand"><Share2 size={18} /> Share</button>
               <SaveButton id={l.id} className="border border-line" />
             </div>
-            {!l.verified && <p className="mt-3 text-sm text-wait">Our team has not finished checking this listing. Don't pay anything before you have seen it.</p>}
           </motion.div>
         </aside>
         <div className="min-w-0">
@@ -202,5 +210,13 @@ export default function Property() {
       )}
       <Modal open={open} onClose={() => setOpen(false)} title="Request a viewing"><RequestForm l={l} onClose={() => setOpen(false)} /></Modal>
     </div>
+  );
+}
+
+export default function Property() {
+  return (
+    <ServerGate wait={<div role="status" aria-label="Loading" className="wrap pt-20 pb-24"><div className="aspect-[16/10] animate-pulse rounded-3xl bg-line lg:max-w-3xl" /></div>}>
+      <Details />
+    </ServerGate>
   );
 }

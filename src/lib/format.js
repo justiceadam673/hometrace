@@ -33,3 +33,5 @@ export const passwordIssue = (p) =>
       : !/\d/.test(p)
         ? "Add at least one number"
         : "";
+
+export const youtubeId = (url) => String(url || "").match(/(?:youtu\.be\/|[?&]v=|\/shorts\/|\/embed\/)([\w-]{11})/)?.[1] || "";

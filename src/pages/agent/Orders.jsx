@@ -19,7 +19,7 @@ export default function Orders() {
   const [q, setQ] = useState("");
   const [tab, setTab] = useState("");
   const [open, setOpen] = useState(null);
-  const shown = orders.filter((o) => (!tab || o.status === tab) && `${o.name} ${o.email} ${o.phone} ${o.listing?.title} ${o.listing?.location}`.toLowerCase().includes(q.trim().toLowerCase()));
+  const shown = orders.filter((o) => (!tab || o.status === tab) && `${o.name} ${o.email} ${o.phone} ${o.title} ${o.listing?.location}`.toLowerCase().includes(q.trim().toLowerCase()));
   return (
     <>
       <PageHead title="Orders" text="People who asked to view your properties." />
@@ -50,7 +50,7 @@ export default function Orders() {
                     <Photo src={o.listing?.images[0]} alt="" className="size-14 shrink-0 rounded-xl object-cover" />
                     <span className="min-w-0 flex-1">
                       <span className="block font-semibold">{o.name}</span>
-                      <span className="block truncate text-[15px] text-muted">{o.listing?.title || "Deleted listing"}</span>
+                      <span className="block truncate text-[15px] text-muted">{o.listing?.title || `${o.title} (deleted)`}</span>
                       <span className={`mt-1.5 inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[13px] font-medium ${tone}`}><Icon size={15} /> {label}</span>
                     </span>
                     <span className="hidden text-sm text-muted sm:block">{ago(o.createdAt)}</span>

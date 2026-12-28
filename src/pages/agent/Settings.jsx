@@ -9,7 +9,7 @@ import PlanCards from "@/components/PlanCards";
 import { attempt, toast } from "@/components/toast";
 import { Field, Modal, Toggle } from "@/components/ui";
 import { changePassword, choosePlan, deleteAccount, updateUser, useUser } from "@/lib/store";
-import { compressImage, dropMedia, putMedia } from "@/lib/media";
+import { uploadImage } from "@/lib/media";
 import { isEmail, isPhone, passwordIssue } from "@/lib/format";
 import { useForm } from "@/lib/useForm";
 import { PLANS } from "@/data/site";
@@ -25,19 +25,17 @@ function Personal({ user }) {
       phone: !v.phone || isPhone(v.phone) ? "" : "Enter a valid phone number",
     }),
     async (v) => {
-      updateUser({ ...v, fullName: v.fullName.trim(), phone: v.phone.trim() });
+      await updateUser({ ...v, fullName: v.fullName.trim(), phone: v.phone.trim() });
       toast("Profile saved");
     }
   );
   const photo = async (file) => {
     if (!file) return;
     try {
-      const old = user.avatar;
-      updateUser({ avatar: await putMedia(await compressImage(file, 400)) });
-      dropMedia([old]);
+      await updateUser({ avatar: await uploadImage(file, 320, 40_000) });
       toast("Photo updated");
-    } catch {
-      toast("That photo couldn't be read. Try a JPG or PNG.", "bad");
+    } catch (e) {
+      toast(e.message, "bad");
     }
   };
   return (
@@ -89,6 +87,15 @@ function Security({ user }) {
       toast("Password changed");
     }
   );
+  const gone = useForm(
+    { password: "" },
+    (v) => ({ password: v.password ? "" : "Enter your password" }),
+    async (v) => {
+      await deleteAccount(v.password);
+      toast("Your account was deleted");
+      go("/");
+    }
+  );
   return (
     <div className="grid gap-5">
       <div className="panel flex flex-wrap items-center justify-between gap-4 p-5 sm:p-8">
@@ -113,17 +120,23 @@ function Security({ user }) {
           </form>
         )}
       </div>
-      <div className="panel p-5 sm:p-8">
-        <h2 className="text-xl">{user.demo ? "Clear the demo" : "Delete account"}</h2>
-        <p className="mt-1 mb-5 text-muted">{user.demo ? "Removes the sample customers and signs you out." : "Removes your profile, listings and orders from this device."}</p>
-        <button className="btn btn-line text-bad" onClick={() => setSure(true)}>{user.demo ? "Clear demo data" : "Delete my account"}</button>
-      </div>
-      <Modal open={sure} onClose={() => setSure(false)} title={user.demo ? "Clear the demo?" : "Delete your account?"}>
-        <p className="mb-6 text-muted">This can't be undone.</p>
-        <div className="flex flex-wrap gap-3">
-          <button className="btn btn-bad flex-1" onClick={() => attempt(deleteAccount, "Done. You've been signed out.") && go("/")}>Yes, delete</button>
-          <button className="btn btn-line flex-1" onClick={() => setSure(false)}>Cancel</button>
+      {!user.demo && (
+        <div className="panel p-5 sm:p-8">
+          <h2 className="text-xl">Delete account</h2>
+          <p className="mt-1 mb-5 text-muted">Removes your profile, listings, photos and orders.</p>
+          <button className="btn btn-line text-bad" onClick={() => setSure(true)}>Delete my account</button>
         </div>
+      )}
+      <Modal open={sure} onClose={() => setSure(false)} title="Delete your account?">
+        <form noValidate onSubmit={gone.onSubmit} className="grid gap-4">
+          <p className="text-muted">Everything you added is removed for good.</p>
+          <FormError>{gone.failure}</FormError>
+          <Field label="Your password" type="password" autoComplete="current-password" {...gone.bind("password")} />
+          <div className="flex flex-wrap gap-3">
+            <button className="btn btn-bad flex-1" disabled={gone.busy}>Yes, delete</button>
+            <button type="button" className="btn btn-line flex-1" onClick={() => setSure(false)}>Cancel</button>
+          </div>
+        </form>
       </Modal>
     </div>
   );

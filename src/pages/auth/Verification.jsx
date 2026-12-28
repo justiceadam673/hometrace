@@ -2,19 +2,21 @@ import { Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { FileUp } from "lucide-react";
 import AuthShell, { FormError } from "@/components/AuthShell";
 import { Field } from "@/components/ui";
-import { toast } from "@/components/toast";
+import { attempt, toast } from "@/components/toast";
+import ServerGate from "@/components/ServerGate";
+import Splash from "@/components/Splash";
 import { choosePlan, submitVerification, useUser } from "@/lib/store";
 import { isPhone } from "@/lib/format";
 import { useForm } from "@/lib/useForm";
 import { CONTACT, PLANS } from "@/data/site";
 
-export default function Verification() {
+function Form() {
   const user = useUser();
   const go = useNavigate();
   const plan = useSearchParams()[0].get("plan");
-  const next = () => {
+  const next = async () => {
     if (PLANS[plan]) {
-      choosePlan(plan);
+      await attempt(() => choosePlan(plan));
       go("/agent", { replace: true, viewTransition: true });
     } else go(user.verification.sentAt ? "/agent" : "/plans", { replace: true, viewTransition: true });
   };
@@ -26,9 +28,9 @@ export default function Verification() {
       file: !v.file ? "Choose your certificate" : v.file.size > 10e6 ? "Choose a file under 10 MB" : "",
     }),
     async (v) => {
-      submitVerification({ phone: v.phone.trim(), nin: v.nin.trim(), documentName: v.file.name });
+      await submitVerification({ phone: v.phone.trim(), nin: v.nin.trim(), documentName: v.file.name });
       toast("Details saved. Email your certificate to finish.");
-      next();
+      await next();
     }
   );
   if (!user) return <Navigate to="/signin" replace state={{ from: "/verification" }} />;
@@ -37,7 +39,7 @@ export default function Verification() {
       <form noValidate onSubmit={f.onSubmit} className="grid gap-4">
         <FormError>{f.failure}</FormError>
         <Field label="Phone number" type="tel" autoComplete="tel" placeholder="+234" {...f.bind("phone")} />
-        <Field label="NIN" inputMode="numeric" maxLength={11} autoComplete="off" hint="We keep only the last four digits on this device" {...f.bind("nin")} />
+        <Field label="NIN" inputMode="numeric" maxLength={11} autoComplete="off" hint="We store only the last four digits" {...f.bind("nin")} />
         <div>
           <span className="mb-1.5 block text-sm font-medium">NIESV membership certificate</span>
           <label className="flex min-h-20 cursor-pointer items-center gap-4 rounded-xl border border-dashed border-muted px-5 transition-colors focus-within:border-brand focus-within:ring-3 focus-within:ring-brand/15 hover:border-brand hover:bg-wash">
@@ -52,5 +54,13 @@ export default function Verification() {
       </form>
       <button onClick={next} className="mt-4 min-h-11 w-full text-brand underline underline-offset-4">Do this later</button>
     </AuthShell>
+  );
+}
+
+export default function Verification() {
+  return (
+    <ServerGate wait={<Splash />}>
+      <Form />
+    </ServerGate>
   );
 }

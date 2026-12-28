@@ -4,8 +4,22 @@ import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { VitePWA } from "vite-plugin-pwa";
 
+// Runs the same server code locally that Vercel runs from the api folder.
+const localApi = () => {
+  const use = (server) => {
+    server.middlewares.use(async (req, res, next) => {
+      const path = req.url.split("?")[0];
+      if (path !== "/api" && path !== "/api/media") return next();
+      const { app, media } = await import("./server/handler.js");
+      return (path === "/api" ? app : media)(req, res);
+    });
+  };
+  return { name: "local-api", configureServer: use, configurePreviewServer: use };
+};
+
 export default defineConfig({
   plugins: [
+    localApi(),
     react(),
     tailwindcss(),
     VitePWA({
@@ -14,6 +28,7 @@ export default defineConfig({
       workbox: {
         globPatterns: ["**/*.{js,css,html,woff2,webp}"],
         navigateFallback: "/index.html",
+        navigateFallbackDenylist: [/^\/api/],
       },
       manifest: {
         name: "HomeTrace",

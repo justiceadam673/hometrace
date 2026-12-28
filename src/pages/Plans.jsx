@@ -14,9 +14,9 @@ export default function Plans() {
       <p className="mt-3 mb-10 text-lg text-muted">Choose the plan that fits your property goals. Online payment isn't open yet, so paid plans are free to try for now.</p>
       <PlanCards
         current={user?.plan}
-        onPick={(plan) => {
+        onPick={async (plan) => {
           if (!user) go(`/signup?plan=${plan}`, { viewTransition: true });
-          else if (attempt(() => choosePlan(plan), `You're on the ${PLANS[plan].name} plan`)) go("/agent", { viewTransition: true });
+          else if (await attempt(() => choosePlan(plan), `You're on the ${PLANS[plan].name} plan`)) go("/agent", { viewTransition: true });
         }}
       />
     </div>

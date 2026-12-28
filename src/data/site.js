@@ -44,11 +44,11 @@ export const FAQS = [
   },
   {
     q: "Are all listings verified?",
-    a: "Look for the Verified badge. It means our team has confirmed the details, inspected the documents and made sure the property exists. New listings show “Check pending” until that work is done.",
+    a: "Look for the Verified badge. It means our team has confirmed the details, inspected the documents and made sure the property exists. A new listing stays hidden until that work is done.",
   },
   {
     q: "How do I contact an agent?",
-    a: "Open a property and choose Request a viewing. Add your details and your message is prepared for our team, ready to send by email. You can also call us from the same page.",
+    a: "Open a property and choose Request a viewing. Your details go straight to the agent, who will contact you. You can also call us from the same page.",
   },
   {
     q: "What if I don't find a property I like?",

@@ -1,334 +1,254 @@
-// Single source of truth for the app. State is kept in this browser's localStorage.
+// The app's view of the server. The server decides what each visitor may see and do.
 import { useMemo, useSyncExternalStore } from "react";
 import { HOUSE_ID, demoOrders, seedListings } from "@/data/listings";
 import { PLANS } from "@/data/site";
 import { dayKey } from "./format";
-import { dropMedia } from "./media";
 
-const KEY = "hometrace:v2";
-const DEMO = { email: "admin@hometrace.com", password: "admin123" };
-const uid = () => crypto.randomUUID();
-const now = () => new Date().toISOString();
+const SAVED = "hometrace:saved";
+const DEMO = "hometrace:demo";
+const DEMO_LOGIN = { email: "admin@hometrace.com", password: "admin123" };
 
-const fresh = () => ({
-  users: [],
-  session: null,
-  listings: seedListings,
-  orders: [],
-  views: {},
-  saved: [],
-  activity: [],
-});
-
-const read = () => {
+const readSaved = () => {
   try {
-    const raw = JSON.parse(localStorage.getItem(KEY));
-    return raw && Array.isArray(raw.listings) ? { ...fresh(), ...raw } : fresh();
+    const s = JSON.parse(localStorage.getItem(SAVED)) || JSON.parse(localStorage.getItem("hometrace:v2"))?.saved;
+    return Array.isArray(s) ? s.filter((x) => typeof x?.id === "string") : [];
   } catch {
-    return fresh();
+    return [];
   }
 };
 
-let state = read();
+let state = { ready: false, failed: false, user: null, listings: [], orders: [], activity: [], views: {}, agents: [], saved: readSaved() };
 const subs = new Set();
-const emit = () => subs.forEach((f) => f());
-
 const set = (patch) => {
-  const next = { ...state, ...patch };
-  try {
-    localStorage.setItem(KEY, JSON.stringify(next));
-  } catch {
-    throw new Error("This browser's storage is full or blocked, so that change was not saved.");
-  }
-  state = next;
-  emit();
+  state = { ...state, ...patch };
+  subs.forEach((f) => f());
 };
-
-window.addEventListener("storage", (e) => {
-  if (e.key === KEY) {
-    state = read();
-    emit();
-  }
-});
-
 const subscribe = (f) => {
   subs.add(f);
   return () => subs.delete(f);
 };
 
+window.addEventListener("storage", (e) => e.key === SAVED && set({ saved: readSaved() }));
+
 export const useStore = () => useSyncExternalStore(subscribe, () => state);
+export const useUser = () => useStore().user;
 
-export const useUser = () => {
-  const s = useStore();
-  return s.users.find((u) => u.id === s.session) || null;
+/* ---------- talking to the server ---------- */
+
+const request = async (options) => {
+  let res;
+  try {
+    res = await fetch("/api", { ...options, signal: AbortSignal.timeout(30000) });
+  } catch {
+    throw new Error("We couldn't reach HomeTrace. Check your connection and try again.");
+  }
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body.error || "Something went wrong. Please try again.");
+  return body;
 };
 
-const me = () => state.users.find((u) => u.id === state.session);
-const log = (userId, type, text) => [{ id: uid(), userId, type, text, ts: now() }, ...state.activity].slice(0, 200);
+const PUBLIC = new Set(["signUp", "signIn", "resetPassword", "addOrder", "addView"]);
 
-/* ---------- accounts ---------- */
+let latest = 0;
+let acting = 0;
+const call = async (op, args) => {
+  if (state.user?.demo && !PUBLIC.has(op)) throw new Error("The demo is for looking around. Create your own account to make changes.");
+  const turn = ++latest;
+  acting++;
+  const { result, state: next } = await request({
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ op, args }),
+  }).finally(() => acting--);
+  // Replies can arrive out of order. Only the newest request may update the screen.
+  if (next && turn === latest && !state.user?.demo) set({ ...next, ready: true, failed: false });
+  return result;
+};
 
-const hashPassword = async (password, salt) => {
-  const enc = new TextEncoder();
-  const key = await crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveBits"]);
-  const bits = await crypto.subtle.deriveBits(
-    { name: "PBKDF2", hash: "SHA-256", salt: enc.encode(salt), iterations: 150000 },
-    key,
-    256
+const inDemo = () => {
+  try {
+    return sessionStorage.getItem(DEMO) === "1";
+  } catch {
+    return false;
+  }
+};
+const markDemo = (on) => {
+  try {
+    if (on) sessionStorage.setItem(DEMO, "1");
+    else sessionStorage.removeItem(DEMO);
+  } catch {
+    /* the demo then lasts until the page is reloaded */
+  }
+};
+
+export const refresh = async () => {
+  // An action already under way brings back newer data than this would.
+  if (acting) return;
+  const turn = ++latest;
+  try {
+    const { state: next } = await request();
+    if (turn === latest) set({ ...next, ready: true, failed: false, ...(inDemo() && demoState(next.listings)) });
+  } catch {
+    if (turn === latest) set({ failed: !state.ready });
+  }
+};
+
+refresh();
+document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && state.ready && refresh());
+
+/* ---------- demo ---------- */
+
+const demoState = (listings) => {
+  const pattern = [120, 160, 90, 180, 140, 200, 150];
+  const own = seedListings.map((l) => ({ ...l, mine: true, agent: "HomeTrace team" }));
+  const views = Object.fromEntries(
+    own.map((l, li) => [
+      l.id,
+      Object.fromEntries(
+        Array.from({ length: 28 }, (_, i) => {
+          const d = new Date();
+          d.setDate(d.getDate() - i);
+          return [dayKey(d), Math.round((pattern[(i + li) % 7] / 6) * (1 - i * 0.012))];
+        })
+      ),
+    ])
   );
-  return [...new Uint8Array(bits)].map((b) => b.toString(16).padStart(2, "0")).join("");
-};
-
-const credentials = async (password) => {
-  const salt = uid();
-  return { salt, hash: await hashPassword(password, salt) };
-};
-
-const newUser = (over) => ({
-  id: uid(),
-  phone: "",
-  gender: "",
-  avatar: "",
-  plan: "basic",
-  verification: { status: "none" },
-  prefs: { newListing: true, priceDrop: true },
-  createdAt: now(),
-  ...over,
-});
-
-const byEmail = (email) => state.users.find((u) => u.email === email.trim().toLowerCase());
-
-export const signUp = async ({ fullName, email, password }) => {
-  const clean = email.trim().toLowerCase();
-  if (byEmail(clean) || clean === DEMO.email) throw new Error("An account with this email already exists. Sign in instead.");
-  const user = newUser({ fullName: fullName.trim(), email: clean, ...(await credentials(password)) });
-  set({ users: [...state.users, user], session: user.id, activity: log(user.id, "account", "You created your agent account") });
-};
-
-export const signInDemo = () => {
-  if (!state.users.some((u) => u.id === HOUSE_ID)) {
-    const user = newUser({
+  const orders = demoOrders.map((o, i) => ({
+    ...o,
+    ownerId: HOUSE_ID,
+    date: "",
+    title: own.find((l) => l.id === o.listingId).title,
+    createdAt: new Date(Date.now() - (i * 40 + 3) * 3600e3).toISOString(),
+  }));
+  return {
+    user: {
       id: HOUSE_ID,
       demo: true,
       fullName: "HomeTrace Demo",
-      email: DEMO.email,
-      phone: "+234 816 888 4332",
+      email: DEMO_LOGIN.email,
+      phone: "",
+      gender: "",
+      avatar: "",
       plan: "standard",
       verification: { status: "approved" },
-    });
-    const sampleViews = [120, 160, 90, 180, 140, 200, 150];
-    const views = { ...state.views };
-    seedListings.forEach((l, li) => {
-      const days = { ...views[l.id] };
-      for (let i = 0; i < 28; i++) {
-        const d = new Date();
-        d.setDate(d.getDate() - i);
-        const k = dayKey(d);
-        days[k] = (days[k] || 0) + Math.round((sampleViews[(i + li) % 7] / 6) * (1 - i * 0.012));
-      }
-      views[l.id] = days;
-    });
-    const t = Date.now();
-    set({
-      users: [...state.users, user],
-      views,
-      orders: [
-        ...state.orders,
-        ...demoOrders.map((o, i) => ({
-          ...o,
-          sample: true,
-          ownerId: HOUSE_ID,
-          date: "",
-          createdAt: new Date(t - (i * 40 + 3) * 3600e3).toISOString(),
-        })),
-      ],
-      activity: [
-        ...demoOrders.map((o, i) => ({
-          id: "a-" + o.id,
-          userId: HOUSE_ID,
-          type: "order",
-          text: `${o.name} asked to view ${seedListings.find((l) => l.id === o.listingId).title}`,
-          ts: new Date(t - (i * 40 + 3) * 3600e3).toISOString(),
-        })),
-        ...state.activity,
-      ],
-    });
-  }
-  set({ session: HOUSE_ID });
+      prefs: { newListing: true, priceDrop: true },
+      createdAt: new Date().toISOString(),
+    },
+    listings: [...own, ...listings.filter((l) => !own.some((o) => o.id === l.id)).map((l) => ({ ...l, mine: false }))],
+    orders,
+    views,
+    agents: [],
+    activity: orders.map((o) => ({ id: "a-" + o.id, type: "order", text: `${o.name} asked to view ${o.title}`, ts: o.createdAt })),
+  };
+};
+
+export const signInDemo = () => {
+  latest++;
+  markDemo(true);
+  set({ ...demoState(state.listings), ready: true });
+};
+
+const leaveDemo = () => {
+  markDemo(false);
+  set({ user: null });
+};
+
+/* ---------- accounts ---------- */
+
+export const signUp = ({ fullName, email, password }) => {
+  leaveDemo();
+  return call("signUp", { fullName, email, password });
 };
 
 export const signIn = async (email, password) => {
-  if (email.trim().toLowerCase() === DEMO.email && password === DEMO.password) return signInDemo();
-  const user = byEmail(email);
-  if (!user?.salt || (await hashPassword(password, user.salt)) !== user.hash) throw new Error("That email and password don't match.");
-  set({ session: user.id });
+  if (email.trim().toLowerCase() === DEMO_LOGIN.email && password === DEMO_LOGIN.password) return signInDemo();
+  leaveDemo();
+  return call("signIn", { email, password });
 };
 
-export const signOut = () => set({ session: null });
-
-export const hasAccount = (email) => Boolean(byEmail(email)?.salt);
-
-export const resetPassword = async (email, password) => {
-  const user = byEmail(email);
-  if (!user?.salt) throw new Error("No account with that email on this device.");
-  const cred = await credentials(password);
-  set({ users: state.users.map((u) => (u.id === user.id ? { ...u, ...cred } : u)) });
+export const signOut = async () => {
+  if (!state.user?.demo) return call("signOut");
+  leaveDemo();
+  return refresh();
 };
 
-export const changePassword = async (current, next) => {
-  const user = me();
-  if (!user.salt) throw new Error("The demo account's password can't be changed.");
-  if ((await hashPassword(current, user.salt)) !== user.hash) throw new Error("Your current password is wrong.");
-  await resetPassword(user.email, next);
-};
-
-export const updateUser = (patch) => {
-  if (patch.email) {
-    patch = { ...patch, email: patch.email.trim().toLowerCase() };
-    const clash = byEmail(patch.email);
-    if (clash && clash.id !== state.session) throw new Error("Another account already uses this email.");
-  }
-  set({ users: state.users.map((u) => (u.id === state.session ? { ...u, ...patch } : u)) });
-};
-
-export const submitVerification = ({ phone, nin, documentName }) => {
-  // Only the last four digits are kept. The full number never needs to sit in the browser.
-  updateUser({ phone, verification: { status: "pending", nin: nin.slice(-4), documentName, sentAt: now() } });
-  set({ activity: log(state.session, "account", "You submitted your verification details") });
-};
-
-export const choosePlan = (plan) => {
-  updateUser({ plan });
-  const patch = { activity: log(state.session, "account", `You switched to the ${PLANS[plan].name} plan`) };
-  if (!PLANS[plan].boost)
-    patch.listings = state.listings.map((l) => (l.ownerId === state.session ? { ...l, boosted: false } : l));
-  set(patch);
-};
-
-export const deleteAccount = () => {
-  const id = state.session;
-  const mine = state.listings.filter((l) => l.ownerId === id);
-  const user = me();
-  const keepSeeds = id === HOUSE_ID;
-  const gone = keepSeeds ? [] : mine.map((l) => l.id);
-  set({
-    session: null,
-    users: state.users.filter((u) => u.id !== id),
-    listings: keepSeeds ? state.listings : state.listings.filter((l) => l.ownerId !== id),
-    orders: state.orders.filter((o) => (keepSeeds ? !o.sample : o.ownerId !== id)),
-    activity: state.activity.filter((a) => a.userId !== id),
-    saved: state.saved.filter((s) => !gone.includes(s.id)),
-  });
-  dropMedia([user?.avatar, ...(keepSeeds ? [] : mine.flatMap((l) => [...l.images, l.video]))]);
-};
+export const resetPassword = (token, password) => call("resetPassword", { token, password });
+export const changePassword = (current, next) => call("changePassword", { current, next });
+export const deleteAccount = (password) => call("deleteAccount", { password });
+export const updateUser = (patch) => call("updateUser", patch);
+export const choosePlan = (plan) => call("choosePlan", { plan });
+/** The full NIN never leaves the browser. */
+export const submitVerification = ({ phone, nin, documentName }) => call("submitVerification", { phone, nin: nin.slice(-4), documentName });
 
 /* ---------- listings ---------- */
 
-const activeCount = (userId, except) =>
-  state.listings.filter((l) => l.ownerId === userId && l.status === "active" && l.id !== except).length;
+export const isTeam = (user) => user?.role === "team";
 
-export const atLimit = (user, except) => activeCount(user.id, except) >= PLANS[user.plan].limit;
+export const atLimit = (user) =>
+  !isTeam(user) && state.listings.filter((l) => l.mine && l.status === "active").length >= PLANS[user.plan].limit;
 
-export const saveListing = (data, id) => {
-  const user = me();
-  const old = id && state.listings.find((l) => l.id === id && l.ownerId === user.id);
-  if (id && !old) throw new Error("That listing is no longer yours to edit.");
-  if (!old && atLimit(user)) throw new Error(`Your ${PLANS[user.plan].name} plan allows ${PLANS[user.plan].limit} active listings.`);
-  if (old) {
-    set({
-      listings: state.listings.map((l) => (l.id === id ? { ...l, ...data } : l)),
-      activity: log(user.id, "listing", `You updated ${data.title}`),
-    });
-    dropMedia([...old.images, old.video].filter((r) => r && !data.images.includes(r) && r !== data.video));
-    return id;
-  }
-  const listing = { ...data, id: uid(), ownerId: user.id, verified: false, boosted: false, status: "active", createdAt: now() };
-  set({ listings: [listing, ...state.listings], activity: log(user.id, "listing", `You added ${data.title}`) });
-  return listing.id;
-};
-
-export const deleteListing = (id) => {
-  const l = state.listings.find((x) => x.id === id);
-  if (!l) return;
-  set({
-    listings: state.listings.filter((x) => x.id !== id),
-    saved: state.saved.filter((s) => s.id !== id),
-    activity: log(state.session, "listing", `You removed ${l.title}`),
-  });
-  dropMedia([...l.images, l.video]);
-};
-
-export const setListingStatus = (id, status) => {
-  if (status === "active" && atLimit(me(), id)) throw new Error("You have reached your plan's active listing limit.");
-  set({ listings: state.listings.map((l) => (l.id === id ? { ...l, status, boosted: status === "active" && l.boosted } : l)) });
-};
-
-export const toggleBoost = (id) => {
-  if (!PLANS[me().plan].boost) throw new Error("Priority placement needs the Standard or Premium plan.");
-  set({ listings: state.listings.map((l) => (l.id === id ? { ...l, boosted: !l.boosted } : l)) });
-};
+export const saveListing = (data, id) => call("saveListing", { data, id });
+export const deleteListing = (id) => call("deleteListing", { id });
+export const setListingStatus = (id, status) => call("setListingStatus", { id, status });
+export const setBoost = (id, on) => call("setBoost", { id, on });
+export const upload = (data) => call("upload", { data });
 
 export const addView = (id) => {
-  const l = state.listings.find((x) => x.id === id);
-  if (!l || l.ownerId === state.session) return;
   const seen = `ht-view:${id}:${dayKey()}`;
   try {
     if (sessionStorage.getItem(seen)) return;
     sessionStorage.setItem(seen, "1");
-    const days = state.views[id] || {};
-    set({ views: { ...state.views, [id]: { ...days, [dayKey()]: (days[dayKey()] || 0) + 1 } } });
   } catch {
-    /* a missed view count is not worth interrupting the visitor */
+    return;
   }
+  // Sent on its own, because a missed count is not worth interrupting the visitor.
+  request({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ op: "addView", args: { id } }) }).catch(() => {});
 };
 
+/** Saved homes stay on this device, so buyers don't need an account. */
 export const toggleSaved = (id) => {
   const on = state.saved.some((s) => s.id === id);
   const l = state.listings.find((x) => x.id === id);
-  set({ saved: on ? state.saved.filter((s) => s.id !== id) : [{ id, price: l.price }, ...state.saved] });
+  const saved = on ? state.saved.filter((s) => s.id !== id) : [{ id, price: l.price }, ...state.saved];
+  try {
+    localStorage.setItem(SAVED, JSON.stringify(saved));
+  } catch {
+    throw new Error("This browser is blocking storage, so the home wasn't saved.");
+  }
+  set({ saved });
   return !on;
 };
 
-/* ---------- viewing requests ---------- */
+/* ---------- viewing requests and review ---------- */
 
-export const addOrder = (listing, form) => {
-  set({
-    orders: [{ ...form, id: uid(), listingId: listing.id, ownerId: listing.ownerId, status: "Process", createdAt: now() }, ...state.orders],
-    activity: log(listing.ownerId, "order", `${form.name} asked to view ${listing.title}`),
-  });
-};
-
-export const setOrderStatus = (id, status) => {
-  const o = state.orders.find((x) => x.id === id);
-  set({
-    orders: state.orders.map((x) => (x.id === id ? { ...x, status } : x)),
-    activity: log(state.session, "order", `You marked ${o.name}'s request as ${status === "Process" ? "in process" : status.toLowerCase()}`),
-  });
-};
+export const addOrder = (listing, form) => call("addOrder", { ...form, listingId: listing.id });
+export const setOrderStatus = (id, status) => call("setOrderStatus", { id, status });
+export const reviewListing = (id, approve, note) => call("reviewListing", { id, approve, note });
+export const reviewAgent = (id, approve) => call("reviewAgent", { id, approve });
+export const resetLink = (email) => call("resetLink", { email });
 
 /* ---------- derived ---------- */
 
+export const isPublic = (l) => l.verified && l.status === "active";
 export const viewsOf = (s, id) => Object.values(s.views[id] || {}).reduce((a, b) => a + b, 0);
 
 export const useAgent = () => {
   const s = useStore();
-  const user = useUser();
   return useMemo(() => {
-    const listings = s.listings.filter((l) => l.ownerId === user.id);
-    const orders = s.orders
-      .filter((o) => o.ownerId === user.id)
-      .map((o) => ({ ...o, listing: s.listings.find((l) => l.id === o.listingId) }));
-    const activity = s.activity.filter((a) => a.userId === user.id);
+    const { user } = s;
+    const listings = s.listings.filter((l) => l.mine);
+    const orders = s.orders.map((o) => ({ ...o, listing: s.listings.find((l) => l.id === o.listingId) }));
+    const activity = [...s.activity];
     if (user.prefs.newListing)
       s.listings
-        .filter((l) => l.ownerId !== user.id && l.createdAt > user.createdAt)
+        .filter((l) => !l.mine && isPublic(l) && l.createdAt > user.createdAt)
         .forEach((l) => activity.push({ id: "n-" + l.id, type: "listing", text: `New listing: ${l.title}, ${l.location}`, ts: l.createdAt }));
     if (user.prefs.priceDrop)
       s.saved.forEach((sv) => {
         const l = s.listings.find((x) => x.id === sv.id);
-        if (l && l.price < sv.price) activity.push({ id: "p-" + l.id, type: "price", text: `Price drop on ${l.title}, a home you saved`, ts: now() });
+        if (l && l.price < sv.price) activity.push({ id: "p-" + l.id, type: "price", text: `Price drop on ${l.title}, a home you saved`, ts: new Date().toISOString() });
       });
     activity.sort((a, b) => b.ts.localeCompare(a.ts));
     return { user, listings, orders, activity, views: s.views, totalViews: listings.reduce((n, l) => n + viewsOf(s, l.id), 0) };
-  }, [s, user]);
+  }, [s]);
 };

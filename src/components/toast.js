@@ -22,9 +22,9 @@ export const toast = (text, tone = "ok") => {
 };
 
 /** Runs an action and shows its error, if any, as a toast. Returns true on success. */
-export const attempt = (fn, done) => {
+export const attempt = async (fn, done) => {
   try {
-    fn();
+    await fn();
     if (done) toast(done);
     return true;
   } catch (e) {

@@ -27,7 +27,7 @@ export default function SignIn() {
         <Link to="/forgot-password" className="justify-self-end py-1 text-[15px] text-brand underline underline-offset-4">Forgot password?</Link>
         <button className="btn btn-brand" disabled={f.busy}>{f.busy ? "Signing in…" : "Sign in"}</button>
       </form>
-      <button onClick={() => attempt(signInDemo) && enter()} className="btn btn-line mt-3 w-full">Try the demo account</button>
+      <button onClick={async () => (await attempt(signInDemo)) && enter()} className="btn btn-line mt-3 w-full">Try the demo account</button>
       <p className="mt-7 text-center text-muted">New to HomeTrace? <Link to="/signup" className="font-medium text-brand underline underline-offset-4">Create an account</Link></p>
     </AuthShell>
   );

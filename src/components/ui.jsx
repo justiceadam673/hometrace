@@ -1,18 +1,16 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { AnimatePresence, animate, motion, useInView, useMotionValue, useReducedMotion, useSpring } from "motion/react";
 import { BadgeCheck, Clock3, Eye, EyeOff, ImageOff, X } from "lucide-react";
-import { useMedia } from "@/lib/media";
 
 export function Photo({ src, alt = "", className = "", ...rest }) {
-  const url = useMedia(src);
   const [broken, setBroken] = useState("");
-  if (!url || broken === url)
+  if (!src || broken === src)
     return (
       <div className={`grid place-items-center bg-wash text-muted ${className}`} role={alt ? "img" : undefined} aria-label={alt || undefined}>
         <ImageOff size={24} />
       </div>
     );
-  return <img src={url} alt={alt} className={className} onError={() => setBroken(url)} {...rest} />;
+  return <img src={src} alt={alt} className={className} onError={() => setBroken(src)} {...rest} />;
 }
 
 export function Reveal({ children, delay = 0, y = 36, className = "", as = "div" }) {

@@ -3,6 +3,7 @@ export const HOUSE_ID = "demo-agent";
 const base = {
   ownerId: HOUSE_ID,
   purpose: "sale",
+  review: "",
   verified: true,
   boosted: false,
   status: "active",

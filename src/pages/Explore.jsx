@@ -4,13 +4,14 @@ import { AnimatePresence, motion } from "motion/react";
 import { Search, SearchX, X } from "lucide-react";
 import PropertyCard from "@/components/PropertyCard";
 import { Empty } from "@/components/ui";
-import { useStore } from "@/lib/store";
+import ServerGate, { CardsLoading } from "@/components/ServerGate";
+import { isPublic, useStore } from "@/lib/store";
 import { nairaShort } from "@/lib/format";
 import { KINDS } from "@/data/site";
 
 const PRICES = [5e6, 10e6, 20e6, 50e6, 100e6];
 const SORTS = {
-  "": (a, b) => b.boosted - a.boosted || b.verified - a.verified || b.createdAt.localeCompare(a.createdAt),
+  "": (a, b) => b.boosted - a.boosted || b.createdAt.localeCompare(a.createdAt),
   low: (a, b) => a.price - b.price,
   high: (a, b) => b.price - a.price,
   new: (a, b) => b.createdAt.localeCompare(a.createdAt),
@@ -19,7 +20,7 @@ const SORTS = {
 export default function Explore() {
   const { listings } = useStore();
   const [params, setParams] = useSearchParams();
-  const f = Object.fromEntries(["q", "kind", "purpose", "max", "beds", "sort", "verified"].map((k) => [k, params.get(k) || ""]));
+  const f = Object.fromEntries(["q", "kind", "purpose", "max", "beds", "sort"].map((k) => [k, params.get(k) || ""]));
   // The box keeps its own text, so fast typing never waits for the address bar to catch up.
   const { key, state } = useLocation();
   const [box, setBox] = useState({ key, text: f.q });
@@ -42,17 +43,16 @@ export default function Explore() {
       .filter((l) => {
         const text = `${l.title} ${l.location} ${l.description} ${KINDS[l.kind]} ${l.amenities} ${l.institutions}`.toLowerCase();
         return (
-          l.status === "active" &&
+          isPublic(l) &&
           words.every((w) => text.includes(w)) &&
           (!f.kind || l.kind === f.kind) &&
           (!f.purpose || l.purpose === f.purpose) &&
           (!f.max || l.price <= +f.max) &&
-          (!f.beds || +l.bedrooms >= +f.beds) &&
-          (!f.verified || l.verified)
+          (!f.beds || +l.bedrooms >= +f.beds)
         );
       })
       .sort(SORTS[f.sort] || SORTS[""]);
-  }, [listings, q, f.kind, f.purpose, f.max, f.beds, f.sort, f.verified]);
+  }, [listings, q, f.kind, f.purpose, f.max, f.beds, f.sort]);
 
   const dirty = Object.entries(f).some(([k, v]) => v && k !== "sort");
   const select = "chip min-w-0 appearance-auto pr-3";
@@ -91,8 +91,8 @@ export default function Explore() {
             <option value="">Any bedrooms</option>
             {[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n}+ bedrooms</option>)}
           </select>
-          <button className="chip" aria-pressed={!!f.verified} onClick={() => put("verified", f.verified ? "" : "1")}>Verified only</button>
         </div>
+        <ServerGate wait={<div className="pt-10"><CardsLoading n={6} /></div>}>
         <div className="flex min-h-11 flex-wrap items-center justify-between gap-3 py-7">
           <p role="status" className="font-medium">
             {found.length} {found.length === 1 ? "property" : "properties"}
@@ -129,6 +129,7 @@ export default function Explore() {
             <button className="btn btn-brand" onClick={() => setParams({}, { replace: true })}>Show all homes</button>
           </Empty>
         )}
+        </ServerGate>
       </div>
     </>
   );

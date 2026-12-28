@@ -1,33 +1,23 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { AnimatePresence, motion } from "motion/react";
-import { ArrowLeft, House, ImagePlus, Video, X } from "lucide-react";
+import { ArrowLeft, House, ImagePlus, X } from "lucide-react";
 import { FormError } from "@/components/AuthShell";
 import PageHead from "@/components/PageHead";
 import { Empty, Field, Photo } from "@/components/ui";
 import { toast } from "@/components/toast";
-import { atLimit, saveListing, useAgent } from "@/lib/store";
-import { compressImage, dropMedia, putMedia, useMedia } from "@/lib/media";
-import { naira } from "@/lib/format";
+import { atLimit, isTeam, saveListing, useAgent } from "@/lib/store";
+import { uploadImage } from "@/lib/media";
+import { naira, youtubeId } from "@/lib/format";
 import { useForm } from "@/lib/useForm";
 import { KINDS, PLANS } from "@/data/site";
 
 const MAX_PHOTOS = 6;
-const MAX_VIDEO = 60e6;
 const BLANK = { kind: "house", purpose: "sale", title: "", price: "", buildingCost: "", location: "", bedrooms: "", bathrooms: "", size: "", lots: "", amenities: "", institutions: "", description: "", images: [], video: "" };
 
 function Editor({ listing }) {
   const go = useNavigate();
   const [loading, setLoading] = useState(false);
-  const added = useRef([]);
-  const kept = useRef([]);
-  // Uploads that did not end up in the saved listing are removed again.
-  useEffect(() => {
-    const uploads = added.current;
-    return () => {
-      dropMedia(uploads.filter((r) => !kept.current.includes(r)));
-    };
-  }, []);
 
   const num = (v) => Number(String(v).replace(/[^\d.]/g, ""));
   const whole = (v) => /^\d{1,3}$/.test(String(v)) && +v > 0;
@@ -41,11 +31,12 @@ function Editor({ listing }) {
       bathrooms: v.kind === "land" || v.bathrooms === "" || whole(v.bathrooms) ? "" : "Enter a number",
       lots: v.kind !== "land" || whole(v.lots) ? "" : "Enter a number",
       description: v.description.trim() ? "" : "Describe the property",
+      video: !v.video.trim() || youtubeId(v.video) ? "" : "Paste a YouTube link",
       images: v.images.length ? "" : "Add at least one photo",
     }),
     async (v) => {
       const land = v.kind === "land";
-      const id = saveListing(
+      const saved = await saveListing(
         {
           kind: v.kind,
           purpose: v.purpose,
@@ -61,17 +52,15 @@ function Editor({ listing }) {
           institutions: v.institutions.trim(),
           description: v.description.trim(),
           images: v.images,
-          video: v.video,
+          video: youtubeId(v.video) ? `https://youtu.be/${youtubeId(v.video)}` : "",
         },
         listing?.id
       );
-      kept.current = [...v.images, v.video];
-      toast(listing ? "Changes saved" : "Your listing is live, check pending");
-      go(`/property/${id}`, { viewTransition: true });
+      toast(saved.verified ? "Saved and public" : "Saved. Our team will check it before it goes public.");
+      go(`/property/${saved.id}`, { viewTransition: true });
     }
   );
   const v = f.values;
-  const video = useMedia(v.video);
 
   const addPhotos = async (files) => {
     const pick = [...files].filter((x) => x.type.startsWith("image/")).slice(0, MAX_PHOTOS - v.images.length);
@@ -80,27 +69,13 @@ function Editor({ listing }) {
     try {
       const refs = [];
       for (const file of pick) {
-        const ref = await putMedia(await compressImage(file));
-        refs.push(ref);
-        added.current.push(ref);
+        refs.push(await uploadImage(file));
+        f.setValue("images", [...v.images, ...refs]);
       }
-      f.setValue("images", [...v.images, ...refs]);
-    } catch {
-      toast("One of those photos couldn't be read. Try a JPG or PNG.", "bad");
+    } catch (e) {
+      toast(e.message, "bad");
     } finally {
       setLoading(false);
-    }
-  };
-
-  const addVideo = async (file) => {
-    if (!file) return;
-    if (!file.type.startsWith("video/") || file.size > MAX_VIDEO) return toast("Choose a video under 60 MB.", "bad");
-    try {
-      const ref = await putMedia(file);
-      added.current.push(ref);
-      f.setValue("video", ref);
-    } catch {
-      toast("The video couldn't be stored in this browser.", "bad");
     }
   };
 
@@ -158,18 +133,11 @@ function Editor({ listing }) {
           {f.errors.images && <p className="mt-2 text-[13px] text-bad">{f.errors.images}</p>}
         </section>
         <section className="panel p-5 sm:p-7">
-          <h2 className="mb-4 text-xl">Video (optional)</h2>
-          {v.video ? (
-            <>
-              {video && <video src={video} controls playsInline className="w-full rounded-xl bg-ink" />}
-              <button type="button" className="mt-2 min-h-11 text-bad underline underline-offset-4" onClick={() => f.setValue("video", "")}>Remove video</button>
-            </>
-          ) : (
-            <label className="btn btn-line w-full cursor-pointer focus-within:ring-3 focus-within:ring-brand/30"><Video size={19} /> Choose a video<input type="file" accept="video/*" className="sr-only" onChange={(e) => addVideo(e.target.files[0])} /></label>
-          )}
+          <h2 className="mb-4 text-xl">Video</h2>
+          <Field label="YouTube link (optional)" type="url" placeholder="https://youtu.be/…" {...f.bind("video")} />
         </section>
         <FormError>{f.failure}</FormError>
-        <button className="btn btn-brand" disabled={f.busy || loading}>{listing ? "Save changes" : "Publish listing"}</button>
+        <button className="btn btn-brand" disabled={f.busy || loading}>{f.busy ? "Saving…" : listing ? "Save changes" : "Send for checking"}</button>
       </div>
     </form>
   );
@@ -185,7 +153,7 @@ export default function ListingEditor() {
   return (
     <>
       <Link to="/agent/listings" className="mb-3 inline-flex min-h-11 items-center gap-2 font-medium text-muted hover:text-ink"><ArrowLeft size={18} /> My listings</Link>
-      <PageHead title={listing ? "Edit property" : "Add a property"} />
+      <PageHead title={listing ? "Edit property" : "Add a property"} text={listing?.verified && !isTeam(user) ? "You can change the price freely. Other changes take the listing offline until our team has checked it again." : ""} />
       {full ? (
         <div className="panel">
           <Empty icon={House} title={`You've used all ${PLANS[user.plan].limit} listings`} text="Move to a bigger plan, or mark a listing as sold to free up a place.">

@@ -34,9 +34,10 @@ export default function Listings() {
                   <h2 className="text-lg"><Link to={`/property/${l.id}`} className="hover:underline">{l.title}</Link></h2>
                   <p className="text-[15px] text-muted">{l.location}</p>
                   <p className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
-                    <span className={l.verified ? "text-ok" : "text-wait"}>{l.verified ? "Verified" : "Check pending"}</span>
+                    <span className={l.verified ? "text-ok" : l.review === "declined" ? "text-bad" : "text-wait"}>{l.verified ? "Verified and public" : l.review === "declined" ? "Needs changes" : "Waiting for our team to check"}</span>
                     <span className="flex items-center gap-1.5"><Eye size={16} /> {viewsOf(s, l.id)} views</span>
                   </p>
+                  {l.review === "declined" && <p className="mt-2 text-[15px]">Our team said: {l.reviewNote}</p>}
                 </div>
                 <div className="flex flex-wrap gap-2 sm:flex-col sm:items-stretch lg:flex-row">
                   <button className="btn btn-sm btn-line flex-1" onClick={() => attempt(() => setListingStatus(l.id, tab === "active" ? "sold" : "active"), tab === "active" ? `${l.title} marked as ${l.purpose === "rent" ? "rented" : "sold"}` : `${l.title} is active again`)}>
@@ -59,7 +60,7 @@ export default function Listings() {
       <Modal open={!!bin} onClose={() => setBin(null)} title="Delete this listing?">
         <p className="mb-6 text-muted">{bin?.title} and its photos will be removed for good.</p>
         <div className="flex flex-wrap gap-3">
-          <button className="btn btn-bad flex-1" onClick={() => attempt(() => deleteListing(bin.id), "Listing deleted") && setBin(null)}>Delete listing</button>
+          <button className="btn btn-bad flex-1" onClick={async () => (await attempt(() => deleteListing(bin.id), "Listing deleted")) && setBin(null)}>Delete listing</button>
           <button className="btn btn-line flex-1" onClick={() => setBin(null)}>Keep it</button>
         </div>
       </Modal>
