@@ -23,7 +23,7 @@ Set these before running or deploying:
 
 | Variable | What it is |
 | --- | --- |
-| `MONGODB_URI` | Connection string for the MongoDB cluster (required) |
+| `MONGODB_URI` | Connection string for the MongoDB cluster (required). `MONGODB_URL` also works |
 | `MONGODB_DB` | Database name, `hometrace` if left out |
 
 `MONGODB_URI=... npm run dev` serves the same API locally. On first start the server creates its indexes and adds the six starting listings.

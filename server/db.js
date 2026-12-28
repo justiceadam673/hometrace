@@ -4,8 +4,9 @@ import { seedListings } from "../src/data/listings.js";
 let ready;
 
 const open = async () => {
-  if (!process.env.MONGODB_URI) throw new Error("MONGODB_URI is not set");
-  const client = new MongoClient(process.env.MONGODB_URI, {
+  const uri = (process.env.MONGODB_URI || process.env.MONGODB_URL)?.trim();
+  if (!uri) throw new Error("MONGODB_URI is not set");
+  const client = new MongoClient(uri, {
     maxPoolSize: 5,
     maxIdleTimeMS: 60_000,
     serverSelectionTimeoutMS: 8000,
