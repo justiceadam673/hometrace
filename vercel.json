@@ -1,0 +1,4 @@
+{
+  "regions": ["cdg1"],
+  "rewrites": [{ "source": "/((?!api/|api$|assets/|brand/|homes/|fonts/).*)", "destination": "/index.html" }]
+}
